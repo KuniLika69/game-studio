@@ -1,0 +1,19 @@
+[
+  {
+    "id": "dangling-zone",
+    "diff": "dangling-zone.diff",
+    "expected": [
+      {
+        "file": "src/scene_patch.rs",
+        "line": 284
+      }
+    ],
+    "reason": "Changing OR to AND lets an enabled rule pass when its fields are set but its referenced zone was deleted."
+  },
+  {
+    "id": "binding-comment",
+    "diff": "binding-comment.diff",
+    "expected": [],
+    "reason": "The patch only documents the existing behavior for disabled rules."
+  }
+]

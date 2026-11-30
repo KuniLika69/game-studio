@@ -1,0 +1,58 @@
+{
+  "model": "mistral-small-3.2",
+  "method": "exact changed-line match on validated findings; messages require manual review",
+  "cases": 2,
+  "scored_cases": 2,
+  "errors": 0,
+  "correct_cases": 2,
+  "true_positives": 1,
+  "false_positives": 0,
+  "false_negatives": 0,
+  "discarded_findings": 0,
+  "mean_seconds": 1.237,
+  "results": [
+    {
+      "id": "dangling-zone",
+      "expected": [
+        {
+          "file": "src/scene_patch.rs",
+          "line": 284
+        }
+      ],
+      "reason": "Changing OR to AND lets an enabled rule pass when its fields are set but its referenced zone was deleted.",
+      "findings": [
+        {
+          "file": "src/scene_patch.rs",
+          "line": 284,
+          "message": "With a rule that has either bindings not ready or authored targets not existing, this now returns an error where it previously might not have. For example, if a rule has bindings not ready but authored targets exist, the old code would return an error, but the new code will not."
+        }
+      ],
+      "elapsed_seconds": 2.224,
+      "usage": {
+        "prompt_tokens": 490,
+        "completion_tokens": 102,
+        "total_tokens": 592
+      },
+      "discarded_findings": 0,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0
+    },
+    {
+      "id": "binding-comment",
+      "expected": [],
+      "reason": "The patch only documents the existing behavior for disabled rules.",
+      "findings": [],
+      "elapsed_seconds": 0.249,
+      "usage": {
+        "prompt_tokens": 469,
+        "completion_tokens": 11,
+        "total_tokens": 480
+      },
+      "discarded_findings": 0,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0
+    }
+  ]
+}

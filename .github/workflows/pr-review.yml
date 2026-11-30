@@ -1,0 +1,139 @@
+name: Game Studio PR review
+
+on:
+  push:
+    branches: [portfolio/pr-review]
+  pull_request:
+    branches: [main]
+    paths: ["src/**", "crates/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Review with a local model
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MODEL: qwen2.5-coder-1.5b
+      ENDPOINT: http://127.0.0.1:18080/v1/chat/completions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Test diff parsing and report validation
+        run: python -m unittest discover -s tests -p test_pr_review.py
+      - name: Download the pinned CPU runner and weights
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error --retry 2 --max-time 180 \
+            https://github.com/ggml-org/llama.cpp/releases/download/b12754/llama-b12754-bin-ubuntu-x64.tar.gz \
+            --output llama.tar.gz
+          curl --fail --location --silent --show-error --retry 2 --max-time 240 \
+            https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf \
+            --output reviewer.gguf
+          sha256sum --check <<'HASHES'
+          213a083eaf5beed7b525e3e87686f8135b00a8ad8ee0f408c1fe5148169d6c19  llama.tar.gz
+          cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046  reviewer.gguf
+          HASHES
+          tar -xzf llama.tar.gz
+      - name: Run the reviewer on the CPU
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/pr-review"
+          mkdir -p "$output"
+          runtime="$RUNNER_TEMP/llama-b12754"
+          LD_LIBRARY_PATH="$runtime${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            "$runtime/llama-server" -m "$RUNNER_TEMP/reviewer.gguf" --alias "$MODEL" \
+            --host 127.0.0.1 --port 18080 --jinja --parallel 1 -c 8192 -ngl 0 -t "$(nproc)" \
+            > "$RUNNER_TEMP/llama.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if curl --noproxy '*' --fail --silent --max-time 1 http://127.0.0.1:18080/health >/dev/null; then
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null || [ "$attempt" -eq 60 ]; then
+              tail -n 40 "$RUNNER_TEMP/llama.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$EVENT_NAME" = pull_request ]; then
+            git diff --no-ext-diff --no-textconv --unified=4 HEAD^1 HEAD -- src crates > "$output/changes.diff"
+            python tools/pr_review.py --diff "$output/changes.diff" \
+              --model "$MODEL" --endpoint "$ENDPOINT" --output "$output/review.json"
+          else
+            python tools/pr_review_eval.py --model "$MODEL" --endpoint "$ENDPOINT" \
+              --output "$output/evaluation.json"
+          fi
+      - name: Write the job summary
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from html import escape
+          import json
+          import os
+          from pathlib import Path
+
+          directory = Path(os.environ['RUNNER_TEMP']) / 'pr-review'
+          evaluation = directory / 'evaluation.json'
+          review = directory / 'review.json'
+
+          def show_findings(findings):
+              for finding in findings:
+                  location = escape(f"{finding['file']}:{finding['line']}")
+                  message = escape(finding['message']).replace('\r', ' ').replace('\n', ' ')
+                  print(f'<p><code>{location}</code> {message}</p>')
+
+          print('## Game Studio PR review\n')
+          if evaluation.is_file():
+              result = json.loads(evaluation.read_text(encoding='utf-8'))
+              print(f"Model **{escape(result['model'])}** on the fixed review diffs.\n")
+              print('| Case | Expected findings | Reported | Result |')
+              print('| --- | ---: | ---: | --- |')
+              for case in result['results']:
+                  if case.get('error'):
+                      outcome = 'Inference failed'
+                  elif case['false_positives'] or case['false_negatives']:
+                      outcome = 'Different from expected'
+                  else:
+                      outcome = 'Matches expected'
+                  name = escape(case['id']).replace('|', '&#124;')
+                  count = len(case.get('findings', []))
+                  print(f"| {name} | {len(case['expected'])} | {count} | {outcome} |")
+              print('\nThe evaluation compares finding locations against the expected lines.')
+              for case in result['results']:
+                  if case.get('findings'):
+                      print(f"\n### {escape(case['id'])}\n")
+                      show_findings(case['findings'])
+              print('\nSee the JSON artifact for timings and reported token usage.')
+          elif review.is_file():
+              result = json.loads(review.read_text(encoding='utf-8'))
+              print(f"Model **{escape(result['model'])}** reported **{len(result['findings'])}** findings on the merged Rust diff.\n")
+              show_findings(result['findings'])
+              print('\nFindings are advisory. See the JSON artifact for details.')
+          else:
+              print('No report was produced. See the job steps for the error.')
+          PY
+      - name: Upload the review JSON
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: game-studio-pr-review
+          path: ${{ runner.temp }}/pr-review/*.json
+          if-no-files-found: ignore
+          retention-days: 30
