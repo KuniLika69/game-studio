@@ -2,3 +2,4 @@
 /releases/
 *.exe
 *.mp4
+__pycache__/

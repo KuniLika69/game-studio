@@ -1,0 +1,22 @@
+diff --git a/src/scene_patch.rs b/src/scene_patch.rs
+--- a/src/scene_patch.rs
++++ b/src/scene_patch.rs
+@@ -276,17 +276,17 @@
+                 .rules
+                 .rules
+                 .iter()
+                 .find(|rule| rule.id == id)
+                 .ok_or_else(|| Error::Operation {
+                     index,
+                     reason: missing("Правило", id),
+                 })?;
+-            if rule.enabled && (!rule.bindings_ready() || !rule.authored_targets_exist(&scene)) {
++            if rule.enabled && (!rule.bindings_ready() && !rule.authored_targets_exist(&scene)) {
+                 return Err(Error::Operation {
+                     index,
+                     reason: format!("У правила #{id} отсутствует событие или цель действия."),
+                 });
+             }
+         }
+         Ok(Staged {
+             base: self.base.clone(),

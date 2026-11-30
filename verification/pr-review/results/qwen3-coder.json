@@ -1,0 +1,64 @@
+{
+  "model": "qwen3-coder",
+  "method": "exact changed-line match on validated findings; messages require manual review",
+  "cases": 2,
+  "scored_cases": 2,
+  "errors": 0,
+  "correct_cases": 1,
+  "true_positives": 1,
+  "false_positives": 1,
+  "false_negatives": 0,
+  "discarded_findings": 0,
+  "mean_seconds": 0.43,
+  "results": [
+    {
+      "id": "dangling-zone",
+      "expected": [
+        {
+          "file": "src/scene_patch.rs",
+          "line": 284
+        }
+      ],
+      "reason": "Changing OR to AND lets an enabled rule pass when its fields are set but its referenced zone was deleted.",
+      "findings": [
+        {
+          "file": "src/scene_patch.rs",
+          "line": 284,
+          "message": "With this change, the condition now requires both bindings to be unready AND no authored targets to exist, whereas the old logic required either bindings to be unready OR no authored targets to exist. This changes the error condition from triggering when a rule is missing either event or target, to only triggering when a rule is missing both event and target."
+        }
+      ],
+      "elapsed_seconds": 0.55,
+      "usage": {
+        "prompt_tokens": 474,
+        "completion_tokens": 92,
+        "total_tokens": 566
+      },
+      "discarded_findings": 0,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0
+    },
+    {
+      "id": "binding-comment",
+      "expected": [],
+      "reason": "The patch only documents the existing behavior for disabled rules.",
+      "findings": [
+        {
+          "file": "src/scene_patch.rs",
+          "line": 284,
+          "message": "With disabled rules that have incomplete bindings, this now returns an error instead of allowing the operation to proceed, changing the behavior for rule editing."
+        }
+      ],
+      "elapsed_seconds": 0.311,
+      "usage": {
+        "prompt_tokens": 455,
+        "completion_tokens": 51,
+        "total_tokens": 506
+      },
+      "discarded_findings": 0,
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 0
+    }
+  ]
+}
